@@ -1,0 +1,1422 @@
+<?php
+// ==========================================
+// PHP BACKEND (Մշակում է պատվերների հայտերը)
+// ==========================================
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_GET['action']) && $_GET['action'] === 'order') {
+    header('Content-Type: application/json; charset=utf-8');
+
+    $raw = file_get_contents('php://input');
+    $data = json_decode($raw, true);
+
+    if (!is_array($data)) {
+        http_response_code(400);
+        echo json_encode(['ok' => false, 'error' => 'Invalid JSON']);
+        exit;
+    }
+
+    $name          = trim($data['name'] ?? '');$phone         = trim($data['phone'] ?? '');$siteType      = trim($data['siteType'] ?? 'other');$siteTypeLabel = trim($data['siteTypeLabel'] ?? $siteType);
+    $note          = trim($data['note'] ?? '');
+    $lang          = trim($data['lang'] ?? 'hy');
+
+    if ($name === '' || $phone === '') {
+        http_response_code(400);
+        echo json_encode(['ok' => false, 'error' => 'Name and phone are required']);
+        exit;
+    }
+
+    $newOrder = [
+        'id'            => time() . rand(100, 999),
+        'name'          => htmlspecialchars($name, ENT_QUOTES, 'UTF-8'), 'phone'         => htmlspecialchars($phone, ENT_QUOTES, 'UTF-8'),
+        'siteType'      => htmlspecialchars($siteType, ENT_QUOTES, 'UTF-8'), 'siteTypeLabel' => htmlspecialchars($siteTypeLabel, ENT_QUOTES, 'UTF-8'),
+        'note'          => htmlspecialchars($note, ENT_QUOTES, 'UTF-8'),
+        'lang'          => htmlspecialchars($lang, ENT_QUOTES, 'UTF-8'), 'ip'            =>$_SERVER['REMOTE_ADDR'] ?? '',
+        'createdAt'     => date('Y-m-d H:i:s')
+    ];
+
+    // Պահպանել orders.json ֆայլում
+    $ordersFile = __DIR__ . '/orders.json';$orders = [];
+    if (file_exists($ordersFile)) {
+        $existing = json_decode(file_get_contents($ordersFile), true);
+        if (is_array($existing)) {
+            $orders =$existing;
+        }
+    }
+    $orders[] =$newOrder;
+    file_put_contents($ordersFile, json_encode($orders, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE), LOCK_EX);
+
+    // Ցանկության դեպքում լրացրեք Telegram տվյալները՝ ծանուցումներ ստանալու համար
+    $telegramToken  = ''; // օր.՝ '123456789:ABCdef...'
+    $telegramChatId = ''; // օր.՝ '987654321'
+
+    if ($telegramToken !== '' && $telegramChatId !== '' && function_exists('curl_init')) {$msg = "🚀 Նոր կայքի պատվեր\n"
+             . "👤 Անուն: {$name}\n"
+             . "📞 Հեռախոս: {$phone}\n"
+             . "🌐 Տիպ: {$siteTypeLabel}\n"
+             . "🌍 Լեզու: " . strtoupper($lang) . "\n"
+             . "📝 Նշում: " . ($note !== '' ? $note : 'Չկա') . "\n"
+             . "🕒 Ժամանակ: {$newOrder['createdAt']}";
+
+        $ch = curl_init("https://api.telegram.org/bot{$telegramToken}/sendMessage");
+        curl_setopt_array($ch, [
+            CURLOPT_POST           => true,
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT        => 5,
+            CURLOPT_POSTFIELDS     => [
+                'chat_id' => $telegramChatId,
+                'text'    => $msg
+            ]
+        ]);
+        curl_exec($ch);
+        curl_close($ch);
+    }
+
+    http_response_code(201);
+    echo json_encode(['ok' => true, 'order' => $newOrder], JSON_UNESCAPED_UNICODE);
+    exit;
+}
+?>
+<!DOCTYPE html>
+<html lang="hy">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Web Studio Demo — Interactive Motion</title>
+    <style>
+        :root {
+            --bg: #050811;
+            --surface: #0f172a;
+            --text: #f8fafc;
+            --muted: #94a3b8;
+            --accent: #3b82f6;
+            --accent-2: #a855f7;
+            --cyan: #06b6d4;
+            --success: #10b981;
+            --gold: #eab308;
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        }
+
+        html {
+            scroll-behavior: smooth;
+        }
+
+        body {
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.55;
+            overflow-x: hidden;
+        }
+
+        /* Header + Moving Aurora */
+        .showcase-header {
+            position: relative;
+            padding: 26px 6% 32px;
+            background: #070b16;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+            overflow: hidden;
+        }
+
+        .aurora {
+            position: absolute;
+            inset: -40%;
+            background:
+                radial-gradient(circle at 20% 30%, rgba(59, 130, 246, 0.26), transparent 40%),
+                radial-gradient(circle at 75% 25%, rgba(168, 85, 247, 0.24), transparent 42%),
+                radial-gradient(circle at 55% 80%, rgba(6, 182, 212, 0.18), transparent 45%);
+            animation: auroraShift 12s ease-in-out infinite alternate;
+            pointer-events: none;
+        }
+
+        @keyframes auroraShift {
+            0% { transform: translate(-2%, -2%) rotate(0deg) scale(1); }
+            100% { transform: translate(3%, 2%) rotate(4deg) scale(1.08); }
+        }
+
+        .showcase-inner {
+            position: relative;
+            z-index: 2;
+        }
+
+        .top-controls {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 16px;
+            flex-wrap: wrap;
+            margin-bottom: 22px;
+        }
+
+        .brand-mark {
+            display: inline-flex;
+            align-items: center;
+            gap: 9px;
+            font-weight: 800;
+            font-size: 14px;
+            letter-spacing: 0.8px;
+            color: #e2e8f0;
+        }
+
+        .live-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            background: rgba(16, 185, 129, 0.14);
+            border: 1px solid rgba(16, 185, 129, 0.35);
+            color: #6ee7b7;
+            padding: 4px 10px;
+            border-radius: 999px;
+            font-size: 11px;
+            font-weight: 700;
+        }
+
+        .pulse-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: var(--success);
+            animation: pulseRing 1.8s infinite;
+        }
+
+        @keyframes pulseRing {
+            0% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.75); }
+            70% { box-shadow: 0 0 0 9px rgba(16, 185, 129, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
+        }
+
+        .right-actions {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            flex-wrap: wrap;
+        }
+
+        .lang-switcher {
+            display: inline-flex;
+            background: rgba(15, 23, 42, 0.85);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            border-radius: 10px;
+            padding: 3px;
+        }
+
+        .lang-btn {
+            background: transparent;
+            color: #cbd5e1;
+            border: none;
+            padding: 6px 12px;
+            border-radius: 7px;
+            font-size: 13px;
+            font-weight: 700;
+            cursor: pointer;
+            transition: all 0.25s ease;
+        }
+
+        .lang-btn.active {
+            background: linear-gradient(135deg, var(--accent), var(--accent-2));
+            color: #fff;
+            box-shadow: 0 4px 16px rgba(168, 85, 247, 0.35);
+        }
+
+        .order-top-btn {
+            background: linear-gradient(135deg, #10b981, #059669);
+            color: #fff;
+            padding: 10px 18px;
+            border-radius: 10px;
+            font-weight: 700;
+            font-size: 14px;
+            text-decoration: none;
+            transition: transform 0.25s ease, box-shadow 0.25s ease;
+        }
+
+        .order-top-btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 24px rgba(16, 185, 129, 0.35);
+        }
+
+        .showcase-title {
+            margin-bottom: 22px;
+            animation: fadeUp 0.65s ease both;
+        }
+
+        .showcase-title h1 {
+            font-size: 31px;
+            margin-bottom: 6px;
+            background: linear-gradient(90deg, #ffffff, #93c5fd, #e9d5ff);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        .showcase-title p {
+            color: #cbd5e1;
+            font-size: 15px;
+        }
+
+        @keyframes fadeUp {
+            from { opacity: 0; transform: translateY(14px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        /* Tabs */
+        .tabs {
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+
+        .tab-btn {
+            position: relative;
+            background: rgba(255, 255, 255, 0.06);
+            color: #e2e8f0;
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            padding: 10px 18px;
+            border-radius: 11px;
+            font-size: 14px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+        }
+
+        .tab-btn:hover {
+            transform: translateY(-2px);
+            border-color: rgba(147, 197, 253, 0.5);
+            background: rgba(255, 255, 255, 0.11);
+        }
+
+        .tab-btn.active {
+            background: linear-gradient(135deg, var(--accent), var(--accent-2));
+            border-color: transparent;
+            color: #fff;
+            transform: translateY(-2px);
+            box-shadow: 0 10px 26px rgba(59, 130, 246, 0.38);
+        }
+
+        /* Preview Toolbar */
+        .preview-wrapper {
+            padding: 28px 6% 52px;
+        }
+
+        .preview-meta {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 14px;
+            flex-wrap: wrap;
+            margin-bottom: 16px;
+            font-size: 14px;
+            color: #cbd5e1;
+        }
+
+        .meta-controls {
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+            align-items: center;
+        }
+
+        .view-toggle {
+            display: inline-flex;
+            background: var(--surface);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            border-radius: 9px;
+            padding: 3px;
+        }
+
+        .view-btn {
+            background: transparent;
+            color: var(--muted);
+            border: none;
+            padding: 6px 12px;
+            border-radius: 7px;
+            font-size: 12px;
+            font-weight: 700;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+
+        .view-btn.active {
+            background: rgba(59, 130, 246, 0.25);
+            color: #93c5fd;
+        }
+
+        .choose-current-btn {
+            background: linear-gradient(135deg, rgba(59, 130, 246, 0.18), rgba(168, 85, 247, 0.18));
+            color: #e0e7ff;
+            border: 1px solid rgba(165, 180, 252, 0.45);
+            padding: 8px 15px;
+            border-radius: 9px;
+            font-size: 13px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.25s ease;
+        }
+
+        .choose-current-btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 20px rgba(99, 102, 241, 0.28);
+        }
+
+        /* Demo Stage */
+        .demo-stage {
+            display: flex;
+            justify-content: center;
+            perspective: 1200px;
+        }
+
+        .demo-box {
+            width: 100%;
+            border-radius: 20px;
+            overflow: hidden;
+            box-shadow: 0 30px 75px rgba(0, 0, 0, 0.6);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            transition: max-width 0.35s ease, border-radius 0.35s ease, transform 0.2s ease-out;
+            transform-style: preserve-3d;
+        }
+
+        .demo-stage.mobile-mode .demo-box {
+            max-width: 410px;
+            border-radius: 30px;
+            border: 6px solid #334155;
+        }
+
+        .demo-panel {
+            display: none;
+        }
+
+        .demo-panel.active {
+            display: block;
+            animation: panelPop 0.48s cubic-bezier(0.22, 1, 0.36, 1);
+        }
+
+        @keyframes panelPop {
+            0% { opacity: 0; transform: translateY(16px) scale(0.985); }
+            100% { opacity: 1; transform: translateY(0) scale(1); }
+        }
+
+        .demo-clinic { background: #ffffff; color: #0f172a; padding: 42px; }
+        .demo-interior { background: #090b10; color: #f3f4f6; padding: 42px; }
+        .demo-shop { background: #ffffff; color: #111827; padding: 42px; }
+        .demo-landing { background: linear-gradient(135deg, #eef2ff 0%, #fdf2f8 100%); color: #1e1b4b; padding: 42px; }
+
+        .demo-grid-2 {
+            display: grid;
+            grid-template-columns: 1.15fr 0.85fr;
+            gap: 30px;
+            align-items: center;
+        }
+
+        .demo-stage.mobile-mode .demo-grid-2,
+        .demo-stage.mobile-mode .mini-cards,
+        .demo-stage.mobile-mode .calc-bar {
+            grid-template-columns: 1fr;
+        }
+
+        .demo-grid-2 h2 {
+            font-size: 30px;
+            line-height: 1.2;
+            margin-bottom: 12px;
+        }
+
+        .demo-clinic p { color: #475569; margin-bottom: 14px; }
+        .demo-interior p { color: #9ca3af; margin-bottom: 14px; }
+        .demo-shop p { color: #6b7280; margin-bottom: 14px; }
+        .demo-landing p { color: #4b5563; margin-bottom: 14px; }
+
+        .badge-blue, .badge-gold, .badge-rose, .badge-indigo {
+            display: inline-block;
+            padding: 5px 12px;
+            border-radius: 999px;
+            font-size: 12px;
+            font-weight: 700;
+            margin-bottom: 12px;
+        }
+
+        .badge-blue { background: #dbeafe; color: #1d4ed8; }
+        .badge-gold { background: rgba(234, 179, 8, 0.16); color: var(--gold); }
+        .badge-rose { background: #ffe4e6; color: #e11d48; }
+        .badge-indigo { background: #e0e7ff; color: #4338ca; }
+
+        .slot-chip {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            background: #ecfdf5;
+            color: #047857;
+            border: 1px solid #a7f3d0;
+            padding: 6px 12px;
+            border-radius: 999px;
+            font-size: 12px;
+            font-weight: 700;
+            animation: gentleBob 2.6s ease-in-out infinite;
+        }
+
+        @keyframes gentleBob {
+            0%, 100% { transform: translateY(0); }
+            50% { transform: translateY(-3px); }
+        }
+
+        /* Interactive Interior Estimator */
+        .calc-box {
+            background: #131722;
+            border: 1px solid rgba(234, 179, 8, 0.28);
+            border-radius: 12px;
+            padding: 14px;
+            margin-top: 12px;
+        }
+
+        .area-btns {
+            display: flex;
+            gap: 8px;
+            flex-wrap: wrap;
+            margin-bottom: 10px;
+        }
+
+        .area-btn {
+            background: rgba(255, 255, 255, 0.06);
+            color: #e5e7eb;
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            padding: 6px 12px;
+            border-radius: 8px;
+            font-size: 12px;
+            font-weight: 700;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+
+        .area-btn.active {
+            background: var(--gold);
+            color: #090b10;
+            border-color: var(--gold);
+        }
+
+        .estimate-out {
+            font-size: 14px;
+            font-weight: 700;
+            color: #fde047;
+        }
+
+        /* Interactive Shop Cart Bar */
+        .cart-live {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            background: #fff1f2;
+            color: #be123c;
+            border: 1px solid #fecdd3;
+            padding: 6px 13px;
+            border-radius: 999px;
+            font-size: 12px;
+            font-weight: 800;
+            transition: transform 0.2s ease;
+        }
+
+        .cart-live.bump {
+            transform: scale(1.08);
+        }
+
+        .mini-add {
+            margin-top: 10px;
+            background: #111827;
+            color: #fff;
+            border: none;
+            padding: 6px 11px;
+            border-radius: 7px;
+            font-size: 12px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: background 0.2s, transform 0.15s;
+        }
+
+        .mini-add:hover {
+            background: #e11d48;
+            transform: translateY(-1px);
+        }
+
+        /* Animated Progress Bars in Landing */
+        .progress-list {
+            margin-top: 12px;
+            display: grid;
+            gap: 9px;
+        }
+
+        .prog-row span {
+            display: flex;
+            justify-content: space-between;
+            font-size: 12px;
+            font-weight: 700;
+            margin-bottom: 4px;
+        }
+
+        .prog-track {
+            height: 7px;
+            background: rgba(67, 56, 202, 0.14);
+            border-radius: 999px;
+            overflow: hidden;
+        }
+
+        .prog-fill {
+            height: 100%;
+            background: linear-gradient(90deg, #4f46e5, #ec4899);
+            border-radius: 999px;
+            animation: fillGrow 1.1s ease forwards;
+        }
+
+        @keyframes fillGrow {
+            from { width: 0; }
+        }
+
+        .demo-photo {
+            height: 250px;
+            border-radius: 14px;
+            background-size: cover;
+            background-position: center;
+            transition: transform 0.5s ease, box-shadow 0.4s ease;
+        }
+
+        .demo-photo:hover {
+            transform: scale(1.03);
+            box-shadow: 0 20px 40px rgba(0, 0, 0, 0.25);
+        }
+
+        .mini-cards {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 16px;
+            margin-top: 26px;
+        }
+
+        .mini-card-light, .mini-card-dark {
+            padding: 16px;
+            border-radius: 12px;
+            transition: transform 0.25s ease, box-shadow 0.25s ease, border-color 0.25s ease;
+        }
+
+        .mini-card-light {
+            background: #f8fafc;
+            border: 1px solid #e2e8f0;
+        }
+
+        .mini-card-light:hover {
+            transform: translateY(-5px);
+            box-shadow: 0 14px 26px rgba(15, 23, 42, 0.1);
+            border-color: #60a5fa;
+        }
+
+        .mini-card-light strong {
+            display: block;
+            margin-bottom: 4px;
+            font-size: 15px;
+        }
+
+        .mini-card-light span {
+            color: #64748b;
+            font-size: 13px;
+        }
+
+        .mini-card-dark {
+            background: #14161f;
+            border: 1px solid rgba(255, 255, 255, 0.08);
+        }
+
+        .mini-card-dark:hover {
+            transform: translateY(-5px);
+            box-shadow: 0 16px 30px rgba(0, 0, 0, 0.5);
+            border-color: rgba(234, 179, 8, 0.5);
+        }
+
+        .mini-card-dark strong {
+            display: block;
+            color: var(--gold);
+            margin-bottom: 4px;
+            font-size: 15px;
+        }
+
+        .mini-card-dark span {
+            color: #9ca3af;
+            font-size: 13px;
+        }
+
+        .price-tag {
+            color: #e11d48 !important;
+            font-weight: 800;
+            margin-top: 8px;
+            display: block;
+        }
+
+        /* Order Card */
+        .order-section {
+            padding: 8px 6% 76px;
+        }
+
+        .order-card {
+            background: linear-gradient(180deg, rgba(30, 41, 59, 0.94), rgba(15, 23, 42, 0.98));
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            border-radius: 18px;
+            padding: 36px;
+            max-width: 720px;
+            margin: 0 auto;
+            box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+            opacity: 0;
+            transform: translateY(24px);
+            transition: opacity 0.65s ease, transform 0.65s ease;
+        }
+
+        .order-card.visible {
+            opacity: 1;
+            transform: translateY(0);
+        }
+
+        .order-card h2 {
+            font-size: 24px;
+            margin-bottom: 8px;
+        }
+
+        .order-card p {
+            color: #cbd5e1;
+            font-size: 14px;
+            margin-bottom: 22px;
+        }
+
+        .form-row {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 14px;
+        }
+
+        .order-card input,
+        .order-card select,
+        .order-card textarea {
+            width: 100%;
+            padding: 12px 14px;
+            border-radius: 10px;
+            border: 1px solid rgba(255, 255, 255, 0.16);
+            background: #070b16;
+            color: #fff;
+            font-size: 14px;
+            outline: none;
+            margin-bottom: 14px;
+            transition: border-color 0.2s, box-shadow 0.2s;
+        }
+
+        .order-card input:focus,
+        .order-card select:focus,
+        .order-card textarea:focus {
+            border-color: var(--accent);
+            box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.22);
+        }
+
+        .submit-order-btn {
+            width: 100%;
+            background: linear-gradient(135deg, var(--accent), var(--accent-2));
+            color: #fff;
+            border: none;
+            padding: 14px;
+            border-radius: 11px;
+            font-size: 15px;
+            font-weight: 700;
+            cursor: pointer;
+            transition: transform 0.2s ease, box-shadow 0.25s ease, opacity 0.2s ease;
+        }
+
+        .submit-order-btn:hover:not(:disabled) {
+            transform: translateY(-2px);
+            box-shadow: 0 12px 26px rgba(168, 85, 247, 0.35);
+        }
+
+        .submit-order-btn:disabled {
+            opacity: 0.65;
+            cursor: not-allowed;
+        }
+
+        .order-status {
+            margin-top: 14px;
+            color: #6ee7b7;
+            font-size: 14px;
+            font-weight: 600;
+            min-height: 20px;
+        }
+
+        .order-status.error {
+            color: #fda4af;
+        }
+
+        /* Footer */
+        .site-footer {
+            background: #070b16;
+            border-top: 1px solid rgba(255, 255, 255, 0.08);
+            padding: 48px 6% 28px;
+            color: var(--muted);
+            font-size: 14px;
+        }
+
+        .footer-grid {
+            display: grid;
+            grid-template-columns: 1.4fr 1fr 1fr;
+            gap: 32px;
+            margin-bottom: 32px;
+        }
+
+        .footer-brand p {
+            margin-top: 10px;
+            max-width: 340px;
+            line-height: 1.6;
+        }
+
+        .footer-col h4 {
+            color: var(--text);
+            font-size: 15px;
+            margin-bottom: 12px;
+        }
+
+        .footer-links {
+            list-style: none;
+            display: grid;
+            gap: 8px;
+        }
+
+        .footer-links a,
+        .footer-links button {
+            background: none;
+            border: none;
+            color: var(--muted);
+            text-decoration: none;
+            font-size: 14px;
+            cursor: pointer;
+            text-align: left;
+            padding: 0;
+            transition: color 0.2s ease;
+        }
+
+        .footer-links a:hover,
+        .footer-links button:hover {
+            color: #93c5fd;
+        }
+
+        .footer-bottom {
+            border-top: 1px solid rgba(255, 255, 255, 0.08);
+            padding-top: 20px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 12px;
+            font-size: 13px;
+        }
+
+        .social-pills {
+            display: flex;
+            gap: 10px;
+        }
+
+        .social-pills a {
+            color: #cbd5e1;
+            text-decoration: none;
+            background: rgba(255, 255, 255, 0.06);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            padding: 6px 12px;
+            border-radius: 8px;
+            font-size: 12px;
+            font-weight: 600;
+            transition: all 0.2s ease;
+        }
+
+        .social-pills a:hover {
+            border-color: var(--accent);
+            color: #fff;
+        }
+
+        @media (max-width: 850px) {
+            .demo-grid-2, .mini-cards, .form-row, .footer-grid {
+                grid-template-columns: 1fr;
+            }
+            .demo-clinic, .demo-interior, .demo-shop, .demo-landing, .order-card {
+                padding: 24px;
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <div class="showcase-header" id="top">
+        <div class="aurora"></div>
+        <div class="showcase-inner">
+            <div class="top-controls">
+                <div class="brand-mark">
+                    <span>WEB STUDIO</span>
+                    <span class="live-pill"><span class="pulse-dot"></span> INTERACTIVE DEMO</span>
+                </div>
+                <div class="right-actions">
+                    <div class="lang-switcher">
+                        <button class="lang-btn active" onclick="setLang('hy', this)">ՀԱՅ</button>
+                        <button class="lang-btn" onclick="setLang('ru', this)">РУС</button>
+                        <button class="lang-btn" onclick="setLang('en', this)">ENG</button>
+                    </div>
+                    <a href="#order-form" class="order-top-btn" data-i18n="topOrderBtn">Պատվիրել կայք</a>
+                </div>
+            </div>
+
+            <div class="showcase-title">
+                <h1 data-i18n="mainTitle">Ի՞նչ տիպի կայք է պետք ձեր բիզնեսին</h1>
+                <p data-i18n="mainSub">Փորձարկեք ինտերակտիվ տարրերը, փոխեք լեզուն ու ռեժիմը և ուղարկեք պատվեր։</p>
+            </div>
+
+            <div class="tabs">
+                <button class="tab-btn active" id="tab-clinic" onclick="switchTab('clinic', this)" data-i18n="tabClinic">1. Կլինիկա / Սրահ</button>
+                <button class="tab-btn" id="tab-interior" onclick="switchTab('interior', this)" data-i18n="tabInterior">2. Շինարարություն / Ինտերիեր</button>
+                <button class="tab-btn" id="tab-shop" onclick="switchTab('shop', this)" data-i18n="tabShop">3. Օնլայն խանութ</button>
+                <button class="tab-btn" id="tab-landing" onclick="switchTab('landing', this)" data-i18n="tabLanding">4. Դասընթաց / Անձնական բրենդ</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="preview-wrapper">
+        <div class="preview-meta">
+            <span id="currentLabel"></span>
+            <div class="meta-controls">
+                <div class="view-toggle">
+                    <button class="view-btn active" id="btnDesktop" onclick="setDeviceMode('desktop')">Desktop</button>
+                    <button class="view-btn" id="btnMobile" onclick="setDeviceMode('mobile')">Mobile</button>
+                </div>
+                <button class="choose-current-btn" onclick="selectCurrentForOrder()" data-i18n="chooseBtn">Ընտրել այս տիպը պատվերի համար ↓</button>
+            </div>
+        </div>
+
+        <div class="demo-stage" id="demoStage">
+            <div class="demo-box" id="tiltBox">
+                <!-- 1. Clinic -->
+                <div class="demo-panel active" id="panel-clinic">
+                    <div class="demo-clinic">
+                        <div class="demo-grid-2">
+                            <div>
+                                <span class="badge-blue" data-i18n="cBadge">Բժշկական և էսթետիկ ոլորտ</span>
+                                <h2 data-i18n="cTitle">Առողջ և խնամված տեսք՝ արագ օնլայն գրանցմամբ</h2>
+                                <p data-i18n="cDesc">Հստակ ծառայություններ, մասնագետների փորձ, գների կողմնորոշիչ և հարմար հայտի ձև՝ հեռախոսով կամ համակարգչով։</p>
+                                <span class="slot-chip" data-i18n="cSlot">● Ազատ ժամ այսօր՝ 16:30</span>
+                            </div>
+                            <div class="demo-photo" style="background-image: url('https://images.unsplash.com/photo-1606811841689-23dfddce3e95?auto=format&fit=crop&w=800&q=80');"></div>
+                        </div>
+                        <div class="mini-cards">
+                            <div class="mini-card-light">
+                                <strong data-i18n="cCard1T">Ծառայություններ և գներ</strong>
+                                <span data-i18n="cCard1D">Հստակ ուղղություններ՝ առանց ավելորդ բարդությունների</span>
+                            </div>
+                            <div class="mini-card-light">
+                                <strong data-i18n="cCard2T">Թիմ և փորձ</strong>
+                                <span data-i18n="cCard2D">Մասնագետների նկարագրություն և վստահության փաստեր</span>
+                            </div>
+                            <div class="mini-card-light">
+                                <strong data-i18n="cCard3T">Արագ ամրագրում</strong>
+                                <span data-i18n="cCard3D">Անուն, հեռախոսահամար և ընտրված ծառայություն</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 2. Interior -->
+                <div class="demo-panel" id="panel-interior">
+                    <div class="demo-interior">
+                        <div class="demo-grid-2">
+                            <div>
+                                <span class="badge-gold" data-i18n="iBadge">Պրեմիում ոճ · Շինարարություն և դիզայն</span>
+                                <h2 data-i18n="iTitle">Նախագծեր, որոնք ընդգծում են որակն ու մասշտաբը</h2>
+                                <p data-i18n="iDesc">Մուգ, հակադրություններով դիզայն՝ պատրաստի աշխատանքների սրահով, փուլերի բացատրությամբ և նախահաշվի հարցմամբ։</p>
+                                <div class="calc-box">
+                                    <div class="area-btns">
+                                        <button type="button" class="area-btn active" onclick="setArea(60, this)">60 քմ</button>
+                                        <button type="button" class="area-btn" onclick="setArea(120, this)">120 քմ</button>
+                                        <button type="button" class="area-btn" onclick="setArea(240, this)">240 քմ</button>
+                                    </div>
+                                    <div class="estimate-out" id="estimateText"></div>
+                                </div>
+                            </div>
+                            <div class="demo-photo" style="background-image: url('https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=800&q=80');"></div>
+                        </div>
+                        <div class="mini-cards">
+                            <div class="mini-card-dark">
+                                <strong data-i18n="iCard1T">Պորտֆոլիո</strong>
+                                <span data-i18n="iCard1D">Բնակարաններ, առանձնատներ, գրասենյակներ</span>
+                            </div>
+                            <div class="mini-card-dark">
+                                <strong data-i18n="iCard2T">Աշխատանքի փուլեր</strong>
+                                <span data-i18n="iCard2D">Չափագրում → Նախագիծ → Իրականացում → Հանձնում</span>
+                            </div>
+                            <div class="mini-card-dark">
+                                <strong data-i18n="iCard3T">Նախահաշվի հարցում</strong>
+                                <span data-i18n="iCard3D">Հաճախորդը թողնում է մակերեսն ու կոնտակտը</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 3. Shop -->
+                <div class="demo-panel" id="panel-shop">
+                    <div class="demo-shop">
+                        <div class="demo-grid-2">
+                            <div>
+                                <span class="badge-rose" data-i18n="sBadge">E-commerce · Վաճառող կատալոգ</span>
+                                <h2 data-i18n="sTitle">Ապրանքների ցուցադրություն և արագ պատվեր</h2>
+                                <p data-i18n="sDesc">Մաքուր քարտեր, հստակ գին, առկայության նշում, առաքման պայմաններ և հեշտ զամբյուղ։</p>
+                                <div class="cart-live" id="cartLiveBadge">🛒 <span id="cartSummaryText"></span></div>
+                            </div>
+                            <div class="demo-photo" style="background-image: url('https://images.unsplash.com/photo-1523275335684-37898b6baf30?auto=format&fit=crop&w=800&q=80');"></div>
+                        </div>
+                        <div class="mini-cards">
+                            <div class="mini-card-light">
+                                <strong data-i18n="sCard1T">Խելացի ժամացույց S2</strong>
+                                <span data-i18n="sCard1D">Առկա է · Երաշխիք 1 տարի</span>
+                                <span class="price-tag">34,900 ֏</span>
+                                <button type="button" class="mini-add" onclick="addDemoItem(34900)" data-i18n="addBtn">+ Զամբյուղ</button>
+                            </div>
+                            <div class="mini-card-light">
+                                <strong data-i18n="sCard2T">Անլար ականջակալներ</strong>
+                                <span data-i18n="sCard2D">Առկա է · Արագ առաքում</span>
+                                <span class="price-tag">28,500 ֏</span>
+                                <button type="button" class="mini-add" onclick="addDemoItem(28500)" data-i18n="addBtn">+ Զամբյուղ</button>
+                            </div>
+                            <div class="mini-card-light">
+                                <strong data-i18n="sCard3T">Աքսեսուարների հավաքածու</strong>
+                                <span data-i18n="sCard3D">Առկա է · Պատվեր 1 քլիքով</span>
+                                <span class="price-tag">9,200 ֏</span>
+                                <button type="button" class="mini-add" onclick="addDemoItem(9200)" data-i18n="addBtn">+ Զամբյուղ</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 4. Landing -->
+                <div class="demo-panel" id="panel-landing">
+                    <div class="demo-landing">
+                        <div class="demo-grid-2">
+                            <div>
+                                <span class="badge-indigo" data-i18n="lBadge">Landing Page · Դասընթաց և բրենդ</span>
+                                <h2 data-i18n="lTitle">Հստակ խոստում, ծրագիր և գրանցման կոճակ մեկ էջում</h2>
+                                <p data-i18n="lDesc">Իդեալական է մասնագիտական դասընթացների, թրեյնինգների, ծառայությունների փաթեթների կամ նոր առաջարկի արագ ներկայացման համար։</p>
+                                <div class="progress-list">
+                                    <div class="prog-row">
+                                        <span><em style="font-style:normal" data-i18n="p1">Պրակտիկ առաջադրանքներ</em></span>
+                                        <span>90%</span>
+                                    </div>
+                                    <div class="prog-track"><div class="prog-fill" style="width:90%"></div></div>
+                                    <div class="prog-row">
+                                        <span><em style="font-style:normal" data-i18n="p2">Պատրաստի պորտֆոլիո</em></span>
+                                        <span>100%</span>
+                                    </div>
+                                    <div class="prog-track"><div class="prog-fill" style="width:100%"></div></div>
+                                </div>
+                            </div>
+                            <div class="demo-photo" style="background-image: url('https://images.unsplash.com/photo-1522202176988-66273c2fd55f?auto=format&fit=crop&w=800&q=80');"></div>
+                        </div>
+                        <div class="mini-cards">
+                            <div class="mini-card-light">
+                                <strong data-i18n="lCard1T">Ու՞մ համար է</strong>
+                                <span data-i18n="lCard1D">Թիրախային լսարանի հստակ նկարագրություն</span>
+                            </div>
+                            <div class="mini-card-light">
+                                <strong data-i18n="lCard2T">Ծրագիր և արդյունք</strong>
+                                <span data-i18n="lCard2D">Ի՞նչ կստանա մասնակիցը կամ հաճախորդը</span>
+                            </div>
+                            <div class="mini-card-light">
+                                <strong data-i18n="lCard3T">Փաթեթներ և հայտ</strong>
+                                <span data-i18n="lCard3D">Համեմատելի տարբերակներ և գրանցում</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <section class="order-section" id="order-form">
+        <div class="order-card" id="orderCard">
+            <h2 data-i18n="formTitle">Պատվիրել նմանատիպ կայք</h2>
+            <p data-i18n="formSub">Լրացրեք ձեր տվյալները՝ քննարկելու կայքի կառուցվածքը, ժամկետներն ու արժեքը։</p>
+            <form id="orderFormEl" onsubmit="submitOrder(event)">
+                <div class="form-row">
+                    <input type="text" id="inputName" placeholder="Ձեր անունը" required>
+                    <input type="tel" id="inputPhone" placeholder="Հեռախոսահամար" required>
+                </div>
+                <select id="siteTypeSelect">
+                    <option value="clinic" data-i18n="optClinic">Կլինիկա / Էսթետիկ կենտրոն</option>
+                    <option value="interior" data-i18n="optInterior">Շինարարություն / Ինտերիեր</option>
+                    <option value="shop" data-i18n="optShop">Օնլայն խանութ</option>
+                    <option value="landing" data-i18n="optLanding">Դասընթաց / Անձնական բրենդ</option>
+                    <option value="other" data-i18n="optOther">Այլ տիպի կայք</option>
+                </select>
+                <textarea rows="3" id="inputNote" placeholder="Կարճ նկարագրեք ձեր բիզնեսը կամ ցանկությունները..."></textarea>
+                <button type="submit" id="submitBtn" class="submit-order-btn" data-i18n="submitBtn">Ուղարկել պատվերի հայտը</button>
+                <div class="order-status" id="orderStatus"></div>
+            </form>
+        </div>
+    </section>
+
+    <footer class="site-footer">
+        <div class="footer-grid">
+            <div class="footer-brand">
+                <div class="brand-mark">
+                    <span>WEB STUDIO</span>
+                    <span class="live-pill"><span class="pulse-dot"></span> YEREVAN</span>
+                </div>
+                <p data-i18n="footerDesc">Ժամանակակից, արագ և վաճառող վեբ կայքերի մշակում բիզնեսի համար՝ անհատական դիզայնով և տեխնիկական աջակցությամբ։</p>
+            </div>
+
+            <div class="footer-col">
+                <h4 data-i18n="footerSolutions">Լուծումներ</h4>
+                <ul class="footer-links">
+                    <li><button type="button" onclick="jumpToDemo('clinic')" data-i18n="optClinic">Կլինիկա / Էսթետիկ կենտրոն</button></li>
+                    <li><button type="button" onclick="jumpToDemo('interior')" data-i18n="optInterior">Շինարարություն / Ինտերիեր</button></li>
+                    <li><button type="button" onclick="jumpToDemo('shop')" data-i18n="optShop">Օնլայն խանութ</button></li>
+                    <li><button type="button" onclick="jumpToDemo('landing')" data-i18n="optLanding">Դասընթաց / Անձնական բրենդ</button></li>
+                </ul>
+            </div>
+
+            <div class="footer-col">
+                <h4 data-i18n="footerContacts">Կապ մեզ հետ</h4>
+                <ul class="footer-links">
+                    <li><a href="tel:+37400000000">+374 (00) 00-00-00</a></li>
+                    <li><a href="mailto:hello@webstudio.am">hello@webstudio.am</a></li>
+                    <li><a href="#order-form" data-i18n="topOrderBtn">Պատվիրել կայք</a></li>
+                </ul>
+            </div>
+        </div>
+
+        <div class="footer-bottom">
+            <span data-i18n="footerCopy">© 2026 Web Studio. Բոլոր իրավունքները պաշտպանված են։</span>
+            <div class="social-pills">
+                <a href="https://t.me/" target="_blank" rel="noopener">Telegram</a>
+                <a href="https://wa.me/" target="_blank" rel="noopener">WhatsApp</a>
+                <a href="https://instagram.com/" target="_blank" rel="noopener">Instagram</a>
+            </div>
+        </div>
+    </footer>
+
+    <script>
+        const translations = {
+            hy: {
+                topOrderBtn:'Պատվիրել կայք', mainTitle:'Ի՞նչ տիպի կայք է պետք ձեր բիզնեսին',
+                mainSub:'Փորձարկեք ինտերակտիվ տարրերը, փոխեք լեզուն ու ռեժիմը և ուղարկեք պատվեր։',
+                tabClinic:'1. Կլինիկա / Սրահ', tabInterior:'2. Շինարարություն / Ինտերիեր',
+                tabShop:'3. Օնլայն խանութ', tabLanding:'4. Դասընթաց / Անձնական բրենդ',
+                chooseBtn:'Ընտրել այս տիպը պատվերի համար ↓',
+                labels:{
+                    clinic:'Ակտիվ տեսակ՝ Կլինիկա / Էսթետիկ կենտրոն (վստահություն և գրանցում)',
+                    interior:'Ակտիվ տեսակ՝ Շինարարություն / Ինտերիեր (պրեմիում ոճ և նախահաշիվ)',
+                    shop:'Ակտիվ տեսակ՝ Օնլայն խանութ (ապրանքների ցուցադրություն և պատվեր)',
+                    landing:'Ակտիվ տեսակ՝ Դասընթաց / Անձնական բրենդ (հստակ առաջարկ և հայտ)'
+                },
+                cBadge:'Բժշկական և էսթետիկ ոլորտ', cTitle:'Առողջ և խնամված տեսք՝ արագ օնլայն գրանցմամբ',
+                cDesc:'Հստակ ծառայություններ, մասնագետների փորձ, գների կողմնորոշիչ և հարմար հայտի ձև՝ հեռախոսով կամ համակարգչով։',
+                cSlot:'● Ազատ ժամ այսօր՝ 16:30', cCard1T:'Ծառայություններ և գներ',
+                cCard1D:'Հստակ ուղղություններ՝ առանց ավելորդ բարդությունների', cCard2T:'Թիմ և փորձ',
+                cCard2D:'Մասնագետների նկարագրություն և վստահության փաստեր', cCard3T:'Արագ ամրագրում',
+                cCard3D:'Անուն, հեռախոսահամար և ընտրված ծառայություն',
+                iBadge:'Պրեմիում ոճ · Շինարարություն և դիզայն',
+                iTitle:'Նախագծեր, որոնք ընդգծում են որակն ու մասշտաբը',
+                iDesc:'Մուգ, հակադրություններով դիզայն՝ պատրաստի աշխատանքների սրահով, փուլերի բացատրությամբ և նախահաշվի հարցմամբ։',
+                iCard1T:'Պորտֆոլիո', iCard1D:'Բնակարաններ, առանձնատներ, գրասենյակներ',
+                iCard2T:'Աշխատանքի փուլեր', iCard2D:'Չափագրում → Նախագիծ → Իրականացում → Հանձնում',
+                iCard3T:'Նախահաշվի հարցում', iCard3D:'Հաճախորդը թողնում է մակերեսն ու կոնտակտը',
+                sBadge:'E-commerce · Վաճառող կատալոգ', sTitle:'Ապրանքների ցուցադրություն և արագ պատվեր',
+                sDesc:'Մաքուր քարտեր, հստակ գին, առկայության նշում, առաքման պայմաններ և հեշտ զամբյուղ։',
+                sCard1T:'Խելացի ժամացույց S2', sCard1D:'Առկա է · Երաշխիք 1 տարի',
+                sCard2T:'Անլար ականջակալներ', sCard2D:'Առկա է · Արագ առաքում',
+                sCard3T:'Աքսեսուարների հավաքածու', sCard3D:'Առկա է · Պատվեր 1 քլիքով',
+                addBtn:'+ Զամբյուղ', lBadge:'Landing Page · Դասընթաց և բրենդ',
+                lTitle:'Հստակ խոստում, ծրագիր և գրանցման կոճակ մեկ էջում',
+                lDesc:'Իդեալական է մասնագիտական դասընթացների, թրեյնինգների, ծառայությունների փաթեթների կամ նոր առաջարկի արագ ներկայացման համար։',
+                p1:'Պրակտիկ առաջադրանքներ', p2:'Պատրաստի պորտֆոլիո',
+                lCard1T:'Ու՞մ համար է', lCard1D:'Թիրախային լսարանի հստակ նկարագրություն',
+                lCard2T:'Ծրագիր և արդյունք', lCard2D:'Ի՞նչ կստանա մասնակիցը կամ հաճախորդը',
+                lCard3T:'Փաթեթներ և հայտ', lCard3D:'Համեմատելի տարբերակներ և գրանցում',
+                formTitle:'Պատվիրել նմանատիպ կայք',
+                formSub:'Լրացրեք ձեր տվյալները՝ քննարկելու կայքի կառուցվածքը, ժամկետներն ու արժեքը։',
+                optClinic:'Կլինիկա / Էսթետիկ կենտրոն', optInterior:'Շինարարություն / Ինտերիեր',
+                optShop:'Օնլայն խանութ', optLanding:'Դասընթաց / Անձնական բրենդ', optOther:'Այլ տիպի կայք',
+                submitBtn:'Ուղարկել պատվերի հայտը', footerDesc:'Ժամանակակից, արագ և վաճառող վեբ կայքերի մշակում բիզնեսի համար՝ անհատական դիզայնով և տեխնիկական աջակցությամբ։',
+                footerSolutions:'Լուծումներ', footerContacts:'Կապ մեզ հետ',
+                footerCopy:'© 2026 Web Studio. Բոլոր իրավունքները պաշտպանված են։',
+                cart:(count,total)=>`Ապրանք՝ ${count} · Ընդամենը՝ ${total.toLocaleString('en-US')} ֏`,
+                estimate:(area,total)=>`${area} քմ · Նախնական արժեք՝ ${total.toLocaleString('en-US')} ֏`,
+                sending:'Ուղարկվում է...', success:'Պատվերն ուղարկվեց։ Շուտով կկապնվենք ձեզ հետ։',
+                error:'Չհաջողվեց ուղարկել։ Ստուգեք XAMPP-ը և կրկին փորձեք։',
+                required:'Խնդրում ենք լրացնել անունն ու հեռախոսահամարը։',
+                namePlaceholder:'Ձեր անունը', phonePlaceholder:'Հեռախոսահամար',
+                notePlaceholder:'Կարճ նկարագրեք ձեր բիզնեսը կամ ցանկությունները...'
+            },
+            ru: {
+                topOrderBtn:'Заказать сайт', mainTitle:'Какой сайт нужен вашему бизнесу?',
+                mainSub:'Попробуйте интерактивные элементы, смените язык и режим просмотра и отправьте заявку.',
+                tabClinic:'1. Клиника / Салон', tabInterior:'2. Строительство / Интерьер',
+                tabShop:'3. Интернет-магазин', tabLanding:'4. Курс / Личный бренд',
+                chooseBtn:'Выбрать этот тип сайта ↓',
+                labels:{
+                    clinic:'Выбран тип: Клиника / Эстетический центр',
+                    interior:'Выбран тип: Строительство / Интерьер',
+                    shop:'Выбран тип: Интернет-магазин',
+                    landing:'Выбран тип: Курс / Личный бренд'
+                },
+                cBadge:'Медицина и эстетика', cTitle:'Здоровый и ухоженный вид с быстрой онлайн-записью',
+                cDesc:'Услуги, опыт специалистов, ориентировочные цены и удобная форма заявки для телефона и компьютера.',
+                cSlot:'● Свободное время сегодня: 16:30', cCard1T:'Услуги и цены',
+                cCard1D:'Понятные направления без лишних сложностей', cCard2T:'Команда и опыт',
+                cCard2D:'Информация о специалистах и факты для доверия', cCard3T:'Быстрая запись',
+                cCard3D:'Имя, телефон и выбранная услуга',
+                iBadge:'Премиальный стиль · Строительство и дизайн',
+                iTitle:'Проекты, подчёркивающие качество и масштаб',
+                iDesc:'Тёмный контрастный дизайн с портфолио, этапами работы и запросом предварительной сметы.',
+                iCard1T:'Портфолио', iCard1D:'Квартиры, частные дома и офисы',
+                iCard2T:'Этапы работы', iCard2D:'Замер → Проект → Реализация → Сдача',
+                iCard3T:'Запрос сметы', iCard3D:'Клиент оставляет площадь и контакты',
+                sBadge:'E-commerce · Каталог товаров', sTitle:'Демонстрация товаров и быстрый заказ',
+                sDesc:'Карточки товаров, понятные цены, наличие, доставка и удобная корзина.',
+                sCard1T:'Умные часы S2', sCard1D:'В наличии · Гарантия 1 год',
+                sCard2T:'Беспроводные наушники', sCard2D:'В наличии · Быстрая доставка',
+                sCard3T:'Набор аксессуаров', sCard3D:'В наличии · Заказ в один клик',
+                addBtn:'+ В корзину', lBadge:'Landing Page · Курсы и бренд',
+                lTitle:'Предложение, программа и кнопка регистрации на одной странице',
+                lDesc:'Подходит для курсов, тренингов, пакетов услуг и презентации нового предложения.',
+                p1:'Практические задания', p2:'Готовое портфолио',
+                lCard1T:'Для кого', lCard1D:'Чёткое описание целевой аудитории',
+                lCard2T:'Программа и результат', lCard2D:'Что получит участник или клиент',
+                lCard3T:'Пакеты и заявка', lCard3D:'Сравнение вариантов и регистрация',
+                formTitle:'Заказать похожий сайт',
+                formSub:'Оставьте данные, чтобы обсудить структуру, сроки и стоимость сайта.',
+                optClinic:'Клиника / Эстетический центр', optInterior:'Строительство / Интерьер',
+                optShop:'Интернет-магазин', optLanding:'Курс / Личный бренд', optOther:'Другой тип сайта',
+                submitBtn:'Отправить заявку', footerDesc:'Разработка современных и быстрых сайтов для бизнеса с индивидуальным дизайном и технической поддержкой.',
+                footerSolutions:'Решения', footerContacts:'Связаться с нами',
+                footerCopy:'© 2026 Web Studio. Все права защищены.',
+                cart:(count,total)=>`Товаров: ${count} · Итого: ${total.toLocaleString('en-US')} ֏`,
+                estimate:(area,total)=>`${area} кв. м · Примерная стоимость: ${total.toLocaleString('en-US')} ֏`,
+                sending:'Отправка...', success:'Заявка отправлена. Мы скоро свяжемся с вами.',
+                error:'Не удалось отправить заявку. Проверьте XAMPP и попробуйте снова.',
+                required:'Пожалуйста, заполните имя и номер телефона.',
+                namePlaceholder:'Ваше имя', phonePlaceholder:'Номер телефона',
+                notePlaceholder:'Кратко опишите ваш бизнес или пожелания...'
+            },
+            en: {
+                topOrderBtn:'Order a website', mainTitle:'What kind of website does your business need?',
+                mainSub:'Try the interactive elements, switch language and preview mode, and send an inquiry.',
+                tabClinic:'1. Clinic / Salon', tabInterior:'2. Construction / Interior',
+                tabShop:'3. Online store', tabLanding:'4. Course / Personal brand',
+                chooseBtn:'Choose this website type ↓',
+                labels:{
+                    clinic:'Selected: Clinic / Beauty center',
+                    interior:'Selected: Construction / Interior',
+                    shop:'Selected: Online store',
+                    landing:'Selected: Course / Personal brand'
+                },
+                cBadge:'Medical and beauty services', cTitle:'A healthy, polished look with quick online booking',
+                cDesc:'Clear services, specialist experience, indicative prices and a convenient inquiry form for every device.',
+                cSlot:'● Available today: 16:30', cCard1T:'Services and prices',
+                cCard1D:'Clear service categories without unnecessary complexity', cCard2T:'Team and experience',
+                cCard2D:'Specialist profiles and trust-building information', cCard3T:'Quick booking',
+                cCard3D:'Name, phone number and selected service',
+                iBadge:'Premium style · Construction and design',
+                iTitle:'Projects that highlight quality and scale',
+                iDesc:'A dark, high-contrast design with a project portfolio, work stages and estimate requests.',
+                iCard1T:'Portfolio', iCard1D:'Apartments, private homes and offices',
+                iCard2T:'Work process', iCard2D:'Measurement → Design → Build → Handover',
+                iCard3T:'Request an estimate', iCard3D:'The client submits area and contact details',
+                sBadge:'E-commerce · Product catalogue', sTitle:'Product showcase and quick ordering',
+                sDesc:'Clean product cards, clear prices, availability, delivery details and an easy cart.',
+                sCard1T:'Smart Watch S2', sCard1D:'In stock · 1-year warranty',
+                sCard2T:'Wireless headphones', sCard2D:'In stock · Fast delivery',
+                sCard3T:'Accessories set', sCard3D:'In stock · One-click order',
+                addBtn:'+ Add to cart', lBadge:'Landing Page · Courses and brand',
+                lTitle:'A clear promise, program and registration button on one page',
+                lDesc:'Ideal for professional courses, training, service packages or presenting a new offer.',
+                p1:'Practical assignments', p2:'Ready portfolio',
+                lCard1T:'Who is it for?', lCard1D:'A clear description of the target audience',
+                lCard2T:'Program and outcome', lCard2D:'What the participant or customer will receive',
+                lCard3T:'Packages and inquiry', lCard3D:'Comparable options and registration',
+                formTitle:'Order a similar website',
+                formSub:'Leave your details to discuss the website structure, timeline and price.',
+                optClinic:'Clinic / Beauty center', optInterior:'Construction / Interior',
+                optShop:'Online store', optLanding:'Course / Personal brand', optOther:'Other website type',
+                submitBtn:'Send inquiry', footerDesc:'Modern, fast business websites with custom design and technical support.',
+                footerSolutions:'Solutions', footerContacts:'Contact us',
+                footerCopy:'© 2026 Web Studio. All rights reserved.',
+                cart:(count,total)=>`Items: ${count} · Total: ${total.toLocaleString('en-US')} ֏`,
+                estimate:(area,total)=>`${area} sq. m · Estimated price: ${total.toLocaleString('en-US')} ֏`,
+                sending:'Sending...', success:'Your inquiry has been sent. We will contact you soon.',
+                error:'Could not send the inquiry. Check XAMPP and try again.',
+                required:'Please enter your name and phone number.',
+                namePlaceholder:'Your name', phonePlaceholder:'Phone number',
+                notePlaceholder:'Briefly describe your business or requirements...'
+            }
+        };
+
+        let currentLang = 'hy';
+        let currentType = 'clinic';
+        let cartCount = 0;
+        let cartTotal = 0;
+
+        function setLang(lang, button) {
+            if (!translations[lang]) return;
+            currentLang = lang;
+            const t = translations[lang];
+
+            document.documentElement.lang = lang;
+            document.querySelectorAll('[data-i18n]').forEach(element => {
+                const key = element.dataset.i18n;
+                if (typeof t[key] === 'string') element.textContent = t[key];
+            });
+
+            document.querySelectorAll('.lang-btn').forEach(btn => btn.classList.remove('active'));
+            const activeButton = button || document.querySelector(`.lang-btn[onclick*="setLang('${lang}'"]`);
+            if (activeButton) activeButton.classList.add('active');
+
+            document.getElementById('inputName').placeholder = t.namePlaceholder;
+            document.getElementById('inputPhone').placeholder = t.phonePlaceholder;
+            document.getElementById('inputNote').placeholder = t.notePlaceholder;
+            updateCurrentLabel();
+            updateCart();
+            updateEstimate();
+        }
+
+        function switchTab(type, button) {
+            if (!document.getElementById(`panel-${type}`)) return;
+            currentType = type;
+
+            document.querySelectorAll('.demo-panel').forEach(panel => panel.classList.remove('active'));
+            document.getElementById(`panel-${type}`).classList.add('active');
+
+            document.querySelectorAll('.tab-btn').forEach(tab => tab.classList.remove('active'));
+            const activeButton = button || document.getElementById(`tab-${type}`);
+            if (activeButton) activeButton.classList.add('active');
+
+            updateCurrentLabel();
+        }
+
+        function updateCurrentLabel() {
+            const labels = translations[currentLang].labels;
+            document.getElementById('currentLabel').textContent = labels[currentType] || '';
+        }
+
+        function setDeviceMode(mode) {
+            const stage = document.getElementById('demoStage');
+            stage.classList.toggle('mobile-mode', mode === 'mobile');
+            document.getElementById('btnDesktop').classList.toggle('active', mode === 'desktop');
+            document.getElementById('btnMobile').classList.toggle('active', mode === 'mobile');
+        }
+
+        function selectCurrentForOrder() {
+            const select = document.getElementById('siteTypeSelect');
+            select.value = currentType;
+            document.getElementById('order-form').scrollIntoView({behavior:'smooth'});
+            setTimeout(() => document.getElementById('inputName').focus(), 450);
+        }
+
+        function jumpToDemo(type) {
+            switchTab(type);
+            document.getElementById('top').scrollIntoView({behavior:'smooth'});
+        }
+
+        function setArea(area, button) {
+            document.querySelectorAll('.area-btn').forEach(btn => btn.classList.remove('active'));
+            if (button) button.classList.add('active');
+            window.currentArea = area;
+            updateEstimate();
+        }
+
+        function updateEstimate() {
+            const area = window.currentArea || 60;
+            const total = area * 85000;
+            document.getElementById('estimateText').textContent =
+                translations[currentLang].estimate(area, total);
+        }
+
+        function addDemoItem(price) {
+            cartCount += 1;
+            cartTotal += Number(price) || 0;
+            updateCart();
+            const badge = document.getElementById('cartLiveBadge');
+            badge.classList.remove('bump');
+            void badge.offsetWidth;
+            badge.classList.add('bump');
+        }
+
+        function updateCart() {
+            document.getElementById('cartSummaryText').textContent =
+                translations[currentLang].cart(cartCount, cartTotal);
+        }
+
+        async function submitOrder(event) {
+            event.preventDefault();
+
+            const name = document.getElementById('inputName').value.trim();
+            const phone = document.getElementById('inputPhone').value.trim();
+            const siteType = document.getElementById('siteTypeSelect').value;
+            const note = document.getElementById('inputNote').value.trim();
+            const status = document.getElementById('orderStatus');
+            const submitButton = document.getElementById('submitBtn');
+            const t = translations[currentLang];
+
+            status.classList.remove('error');
+            if (!name || !phone) {
+                status.textContent = t.required;
+                status.classList.add('error');
+                return;
+            }
+
+            submitButton.disabled = true;
+            submitButton.textContent = t.sending;
+            status.textContent = '';
+
+            const payload = {
+                name, phone, siteType,
+                siteTypeLabel: document.querySelector(`#siteTypeSelect option[value="${siteType}"]`).textContent,
+                note, lang: currentLang
+            };
+
+            try {
+                const response = await fetch('?action=order', {
+                    method:'POST',
+                    headers:{'Content-Type':'application/json'},
+                    body:JSON.stringify(payload)
+                });
+
+                const result = await response.json();
+                if (!response.ok || !result.ok) {
+                    throw new Error(result.error || 'Request failed');
+                }
+
+                status.textContent = t.success;
+                document.getElementById('orderFormEl').reset();
+            } catch (error) {
+                status.textContent = t.error;
+                status.classList.add('error');
+                console.error('Order submission error:', error);
+            } finally {
+                submitButton.disabled = false;
+                submitButton.textContent = t.submitBtn;
+            }
+        }
+
+        document.addEventListener('DOMContentLoaded', () => {
+            setLang('hy');
+            switchTab('clinic');
+            setDeviceMode('desktop');
+            setArea(60, document.querySelector('.area-btn.active'));
+
+            const orderCard = document.getElementById('orderCard');
+            if ('IntersectionObserver' in window) {
+                const observer = new IntersectionObserver(entries => {
+                    entries.forEach(entry => {
+                        if (entry.isIntersecting) {
+                            orderCard.classList.add('visible');
+                            observer.disconnect();
+                        }
+                    });
+                }, {threshold:0.12});
+                observer.observe(orderCard);
+            } else {
+                orderCard.classList.add('visible');
+            }
+        });
+    </script>
+</body>
+</html>
